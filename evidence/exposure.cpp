@@ -112,5 +112,19 @@ void validate_stage_evidence(const Config& c, const StageEvidence& e, std::size_
                 "threshold crossing outside stage");
         }
     }
+    for (const auto& row : e.contacts) {
+        require(row.range < c.contacts.size(), "contact ledger range index outside scenario");
+        require(row.window < c.contact_windows.size(), "contact ledger window index outside scenario");
+        const auto& window = c.contact_windows[row.window];
+        require(window.range == row.range && row.kind == window.kind && row.rc == window.rc &&
+            row.pressure == window.pressure && row.t0 == window.t0 && row.t1 == window.t1 &&
+            row.basis == window.basis, "contact ledger row does not match its effective condition");
+        require(std::isfinite(row.energy_a) && std::isfinite(row.energy_b) &&
+            std::isfinite(row.gross_a_to_b) && std::isfinite(row.gross_b_to_a),
+            "non-finite contact energy evidence");
+        require(row.gross_a_to_b >= 0.0 && row.gross_b_to_a >= 0.0, "negative gross contact transfer");
+        require(std::abs(row.energy_a + row.energy_b) <= contact_cancel_tolerance,
+            "two-sided contact net energy did not cancel within 1e-8 J/m");
+    }
 }
 }

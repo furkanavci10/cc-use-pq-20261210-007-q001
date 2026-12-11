@@ -18,9 +18,6 @@ public:
 private:
     const Config& config_;
     HeatOperator op_;
-    std::size_t count_steps(std::size_t ordinal, const BoundaryOperator& rhs,
-        std::size_t remaining) const;
-    StageEvidence run_stage(Field& field, std::size_t ordinal, const BoundaryOperator& rhs,
-        std::size_t count) const;
+    StageEvidence run_stage(Field& field, std::size_t ordinal, std::size_t budget_remaining) const;
 };
-}
+}  // namespace thermal

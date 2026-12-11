@@ -1,0 +1,18 @@
+THERMAL 1
+# 同层无变化场景：两层之间的接缝 seam 全程只有一条“确知未松动”的
+# unchanged 接触条件，跨两个交接阶段保持同一阻抗；阶段切换只改外边界，
+# 用于确认分位置接触台账在状态不变时逐阶段连续、两侧能量仍抵消。
+grid 20 10 0.02 0.01
+clock 0.002 200000
+material layer-a 0.9 0.7 30000
+material layer-b 0.7 0.5 26000
+block 0 10 0 10 layer-a 20
+block 10 20 0 10 layer-b 20
+stage warm-up 0.4 0 fixed 55 film 18 15 insulated insulated
+stage hold 0.9 0 film 30 25 fixed 12 insulated insulated
+probe seam-a 9 5 24 100
+probe seam-b 10 5 24 100
+probe rim-a 1 5 24 100
+contact seam vertical 10 0 10
+contact-window seam 0 0.9 unchanged 0.006 NO-LOOSEN-RECORD
+specimen unchanged-box 0 20 0 10

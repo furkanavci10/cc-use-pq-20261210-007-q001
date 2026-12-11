@@ -15,6 +15,24 @@ struct Exposure {
     bool active;
 };
 
+// One two-sided contact energy ledger row for a single effective time window
+// during one stage. Side A is the lower-cut cell side (west for a vertical
+// seam, south for a horizontal seam); q is the discrete flux rate entering A
+// and both side energies are integrated with the same SSPRK heat weights.
+struct ContactRow {
+    std::size_t range = 0;
+    std::size_t window = 0;
+    ContactKind kind = ContactKind::missing;
+    double t0 = 0, t1 = 0;
+    double rc = 0;
+    double pressure = 0;
+    std::string basis;
+    double energy_a = 0;       // net J/m entering side A
+    double energy_b = 0;       // net J/m entering side B (opposite bookkeeping)
+    double gross_a_to_b = 0;   // gross J/m flowing A -> B
+    double gross_b_to_a = 0;   // gross J/m flowing B -> A
+};
+
 struct StageEvidence {
     std::size_t ordinal = 0;
     std::size_t steps = 0;
@@ -23,6 +41,7 @@ struct StageEvidence {
     HeatRates integrated;
     std::vector<Exposure> probes;
     std::vector<double> probe_final;
+    std::vector<ContactRow> contacts;
     double smallest_step = 0;
     double largest_step = 0;
 };

@@ -7,6 +7,7 @@
 #include <locale>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace thermal {
@@ -85,9 +86,25 @@ double Config::dy() const { return height / static_cast<double>(ny); }
 double Config::start(std::size_t stage) const {
     return stage ? stages.at(stage - 1).end : 0.0;
 }
+double Config::horizon() const { return stages.empty() ? 0.0 : stages.back().end; }
 const char* name_of(Face face) {
     return std::array<const char*, 4>{"west", "east", "south", "north"}.at(static_cast<std::size_t>(face));
 }
+const char* contact_kind_name(ContactKind kind) {
+    switch (kind) {
+    case ContactKind::pressure: return "pressure";
+    case ContactKind::unchanged: return "unchanged";
+    case ContactKind::missing: return "missing";
+    }
+    throw std::runtime_error("invalid contact evidence kind");
+}
+ContactKind contact_kind_from_name(const std::string& token) {
+    if (token == "pressure") return ContactKind::pressure;
+    if (token == "unchanged") return ContactKind::unchanged;
+    if (token == "missing") return ContactKind::missing;
+    throw std::runtime_error("unknown contact evidence: " + token);
+}
+bool basis_token(const std::string& name) { return identifier(name); }
 
 void validate(const Config& c) {
     require(c.nx >= 2 && c.ny >= 2 && c.ny <= max_cells && c.nx <= max_cells / c.ny,
@@ -136,11 +153,83 @@ void validate(const Config& c) {
         require(p.x < c.nx && p.y < c.ny && between(p.threshold, -200, 1000) &&
             between(p.limit, 0, 1e16), "invalid probe coordinates or thresholds");
     }
+    require(c.contacts.size() <= max_contact_ranges, "too many contact ranges");
+    seen.clear();
+    std::vector<char> contact_faces_used(2 * c.nx * c.ny, 0);
+    for (const auto& contact : c.contacts) {
+        label(seen, contact.name);
+        require(contact.along0 < contact.along1, "contact segment needs a nonempty position range");
+        if (contact.vertical) {
+            require(contact.cut >= 1 && contact.cut < c.nx, "vertical contact cut outside grid");
+            require(contact.along1 <= c.ny, "vertical contact along-range outside grid");
+            for (std::size_t y = contact.along0; y < contact.along1; ++y) {
+                const std::size_t key = 2 * c.cell(contact.cut - 1, y) + 0;
+                require(!contact_faces_used[key], "overlapping contact segments on one seam face");
+                contact_faces_used[key] = 1;
+            }
+        } else {
+            require(contact.cut >= 1 && contact.cut < c.ny, "horizontal contact cut outside grid");
+            require(contact.along1 <= c.nx, "horizontal contact along-range outside grid");
+            for (std::size_t x = contact.along0; x < contact.along1; ++x) {
+                const std::size_t key = 2 * c.cell(x, contact.cut - 1) + 1;
+                require(!contact_faces_used[key], "overlapping contact segments on one seam face");
+                contact_faces_used[key] = 1;
+            }
+        }
+    }
+    require(c.contact_windows.size() <= max_contact_windows, "too many contact time windows");
+    std::vector<std::vector<std::size_t>> windows_by_range(c.contacts.size());
+    for (std::size_t i = 0; i < c.contact_windows.size(); ++i) {
+        const auto& w = c.contact_windows[i];
+        require(w.range < c.contacts.size(), "contact window references unknown range");
+        windows_by_range[w.range].push_back(i);
+        require(between(w.t0, 0, max_duration) && between(w.t1, 0, max_duration) &&
+            w.t1 - w.t0 >= 1e-8, "contact window must strictly advance in time");
+        require(basis_token(w.basis), "invalid contact evidence basis: " + w.basis);
+        if (w.kind == ContactKind::missing) {
+            require(w.rc == 0 && w.pressure == 0, "missing contact must not carry impedance or pressure");
+        } else {
+            require(between(w.rc, 1e-12, 1e6), "invalid contact resistance");
+            if (w.kind == ContactKind::pressure) {
+                require(between(w.pressure, 0.0, 1e12), "invalid measured contact pressure");
+            } else {
+                require(w.pressure == 0, "unchanged contact carries no pressure reading");
+            }
+        }
+    }
+    const double horizon = c.horizon();
+    const double time_eps = 1e-9 * std::max(1.0, horizon);
+    for (std::size_t r = 0; r < c.contacts.size(); ++r) {
+        auto& indices = windows_by_range[r];
+        require(!indices.empty(), "contact range has no effective time window");
+        std::sort(indices.begin(), indices.end(), [&](std::size_t a, std::size_t b) {
+            return c.contact_windows[a].t0 < c.contact_windows[b].t0;
+        });
+        const auto& first = c.contact_windows[indices.front()];
+        require(first.t0 <= time_eps, "contact windows must cover the review from t=0");
+        for (std::size_t i = 1; i < indices.size(); ++i) {
+            const auto& previous = c.contact_windows[indices[i - 1]];
+            const auto& current = c.contact_windows[indices[i]];
+            require(std::abs(current.t0 - previous.t1) <= time_eps,
+                "contact windows for a range must tile without gaps or overlaps");
+        }
+        const auto& last = c.contact_windows[indices.back()];
+        require(last.t1 >= horizon - time_eps,
+            "contact windows must cover every staged handoff time");
+    }
+    require(c.specimens.size() <= max_specimens, "too many specimen scopes");
+    seen.clear();
+    for (const auto& specimen : c.specimens) {
+        label(seen, specimen.name);
+        require(specimen.x0 < specimen.x1 && specimen.y0 < specimen.y1 &&
+            specimen.x1 <= c.nx && specimen.y1 <= c.ny, "invalid specimen rectangle");
+    }
 }
 
 Config parse_config(std::istream& stream) {
     Config config;
     bool header = false, grid = false, clock = false;
+    std::unordered_map<std::string, std::size_t> contact_names;
     std::string line;
     std::size_t line_number = 0, bytes = 0;
     while (std::getline(stream, line)) {
@@ -188,6 +277,36 @@ Config parse_config(std::istream& stream) {
                 Probe probe{};
                 read(row, probe.name, probe.x, probe.y, probe.threshold, probe.limit);
                 config.probes.push_back(probe);
+            } else if (tag == "contact") {
+                ContactRange contact{};
+                std::string orientation;
+                read(row, contact.name, orientation, contact.cut, contact.along0, contact.along1);
+                require(orientation == "vertical" || orientation == "horizontal",
+                    "contact orientation must be vertical or horizontal");
+                contact.vertical = orientation == "vertical";
+                require(contact_names.emplace(contact.name, config.contacts.size()).second,
+                    "duplicate contact range name: " + contact.name);
+                config.contacts.push_back(contact);
+            } else if (tag == "contact-window") {
+                std::string contact_name, kind_token;
+                ContactWindow window{};
+                read(row, contact_name, window.t0, window.t1, kind_token);
+                const auto found = contact_names.find(contact_name);
+                require(found != contact_names.end(), "contact window references unknown range: " + contact_name);
+                window.range = found->second;
+                window.kind = contact_kind_from_name(kind_token);
+                if (window.kind == ContactKind::pressure) {
+                    read(row, window.rc, window.pressure, window.basis);
+                } else if (window.kind == ContactKind::unchanged) {
+                    read(row, window.rc, window.basis);
+                } else {
+                    read(row, window.basis);
+                }
+                config.contact_windows.push_back(window);
+            } else if (tag == "specimen") {
+                Specimen specimen{};
+                read(row, specimen.name, specimen.x0, specimen.x1, specimen.y0, specimen.y1);
+                config.specimens.push_back(specimen);
             } else {
                 throw std::runtime_error("unknown record: " + tag);
             }
@@ -230,6 +349,36 @@ std::string canonical_config(const Config& c) {
     }
     for (const auto& p : c.probes) {
         out << "probe " << p.name << ' ' << p.x << ' ' << p.y << ' ' << p.threshold << ' ' << p.limit << '\n';
+    }
+    for (const auto& contact : c.contacts) {
+        out << "contact " << contact.name << ' ' << (contact.vertical ? "vertical" : "horizontal")
+            << ' ' << contact.cut << ' ' << contact.along0 << ' ' << contact.along1 << '\n';
+    }
+    for (std::size_t r = 0; r < c.contacts.size(); ++r) {
+        std::vector<std::size_t> indices;
+        for (std::size_t i = 0; i < c.contact_windows.size(); ++i) {
+            if (c.contact_windows[i].range == r) indices.push_back(i);
+        }
+        std::sort(indices.begin(), indices.end(), [&](std::size_t a, std::size_t b) {
+            return c.contact_windows[a].t0 < c.contact_windows[b].t0;
+        });
+        for (std::size_t i : indices) {
+            const auto& w = c.contact_windows[i];
+            out << "contact-window " << c.contacts[r].name << ' ' << w.t0 << ' ' << w.t1 << ' '
+                << contact_kind_name(w.kind);
+            if (w.kind == ContactKind::pressure) {
+                out << ' ' << w.rc << ' ' << w.pressure << ' ' << w.basis;
+            } else if (w.kind == ContactKind::unchanged) {
+                out << ' ' << w.rc << ' ' << w.basis;
+            } else {
+                out << ' ' << w.basis;
+            }
+            out << '\n';
+        }
+    }
+    for (const auto& specimen : c.specimens) {
+        out << "specimen " << specimen.name << ' ' << specimen.x0 << ' ' << specimen.x1 << ' '
+            << specimen.y0 << ' ' << specimen.y1 << '\n';
     }
     return out.str();
 }

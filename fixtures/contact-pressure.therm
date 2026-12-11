@@ -1,0 +1,19 @@
+THERMAL 1
+# 同一只样件箱重新夹紧：边界与材料系数全程不变，唯一改变的是接缝
+# reclamp-seam 在 t=0.5s 交接点的接触条件——此前为确知未松动的基线阻抗，
+# 此后为压力记录核定的新阻抗。变化只作用于该位置区段和对应生效时段。
+grid 24 12 0.024 0.012
+clock 0.001 200000
+material layer-a 1.2 0.9 20000
+material layer-b 0.8 0.6 20000
+block 0 24 0 6 layer-a 22
+block 0 24 6 12 layer-b 22
+stage before-clamp 0.5 0 insulated insulated fixed 45 film 20 20
+stage after-clamp 1.2 0 insulated insulated fixed 45 film 20 20
+probe seam-low 12 5 24 100
+probe seam-high 12 6 24 100
+probe deep-low 12 2 24 100
+contact reclamp-seam horizontal 6 0 24
+contact-window reclamp-seam 0 0.5 unchanged 0.003 BASELINE-SEAL-01
+contact-window reclamp-seam 0.5 1.2 pressure 0.0008 180000 PRESS-RECLAMP-02
+specimen reclamp-box 0 24 0 12

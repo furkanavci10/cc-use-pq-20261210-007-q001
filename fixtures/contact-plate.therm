@@ -1,0 +1,22 @@
+THERMAL 1
+# 平板串联参考工况：两层平板之间为已知面接触阻抗 rc=0.02 m2 K/W。
+# 逐列初温取离散网络（两半控制体热阻 + 接触热阻）的解析稳态节点温度，
+# 因此 run 后温度与通量应与 plate-check 的解析核对一致。
+grid 8 8 0.08 0.08
+clock 0.02 200000
+material plate-a 1.0 1.0 100000
+material plate-b 0.5 0.5 100000
+block 0 1 0 8 plate-a 77.85714285714286
+block 1 2 0 8 plate-a 73.57142857142857
+block 2 3 0 8 plate-a 69.28571428571429
+block 3 4 0 8 plate-a 65
+block 4 5 0 8 plate-b 50
+block 5 6 0 8 plate-b 41.42857142857143
+block 6 7 0 8 plate-b 32.85714285714286
+block 7 8 0 8 plate-b 24.28571428571429
+stage reference 1 0 fixed 80 fixed 20 insulated insulated
+probe left-if 3 3 -50 10000000000000
+probe right-if 4 3 -50 10000000000000
+contact interface vertical 4 0 8
+contact-window interface 0 1 pressure 0.02 120000 PLATE-RC-020
+specimen plate-specimen 0 8 0 8

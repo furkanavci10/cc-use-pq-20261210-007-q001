@@ -1,0 +1,26 @@
+THERMAL 1
+# 重新夹紧后的夹缝部分缺证：同一条水平接缝沿 x 分为三段（每段 10 个格面）。
+# 西段有实测压力记录（pressure + 由压力工况核定的接触阻抗）；
+# 中段只知道夹具换过、缺少接触数据（missing，证据试算中该段不计接触传热）；
+# 东段确知未松动，沿用基线接触阻抗（unchanged）。
+# 三个靠缝探针位于接缝上层第一排，其升温必须经过接缝（或沿上层绕流），
+# 因此只有西/东两段的探针暴露能被已证实接触条件直接确认。
+grid 30 12 0.03 0.012
+clock 0.001 200000
+material layer-a 1.0 0.9 20000
+material layer-b 0.8 0.6 20000
+block 0 30 0 6 layer-a 20
+block 0 30 6 12 layer-b 20
+stage review 1 0 insulated insulated fixed 60 film 20 20
+probe near-west 5 6 26 1000
+probe near-mid 15 6 26 1000
+probe near-east 25 6 26 1000
+contact seam-west horizontal 6 0 10
+contact seam-mid horizontal 6 10 20
+contact seam-east horizontal 6 20 30
+contact-window seam-west 0 1 pressure 0.002 210000 P-W-11
+contact-window seam-mid 0 1 missing FIXTURE-SWAP-07
+contact-window seam-east 0 1 unchanged 0.0035 SEALED-BASELINE
+specimen zone-west 0 10 0 12
+specimen zone-mid 10 20 0 12
+specimen zone-east 20 30 0 12

@@ -22,6 +22,13 @@ void write_stage(std::ostream& out, const StageEvidence& stage) {
             << ' ' << p.first_onset << ' ' << p.last_above_end << ' ' << p.episodes << ' '
             << p.active << ' ' << stage.probe_final[i] << '\n';
     }
+    out << "contacts " << stage.contacts.size() << '\n';
+    for (const auto& row : stage.contacts) {
+        out << "contact " << row.range << ' ' << row.window << ' ' << contact_kind_name(row.kind)
+            << ' ' << row.t0 << ' ' << row.t1 << ' ' << row.rc << ' ' << row.pressure << ' '
+            << row.basis << ' ' << row.energy_a << ' ' << row.energy_b
+            << ' ' << row.gross_a_to_b << ' ' << row.gross_b_to_a << '\n';
+    }
 }
 
 class CheckpointReader {
@@ -58,6 +65,19 @@ public:
                 p.episodes, p.active, temp);
             e.probes.push_back(p);
             e.probe_final.push_back(temp);
+        }
+        marker("contacts");
+        std::size_t contact_count = 0;
+        values(contact_count);
+        e.contacts.reserve(contact_count);
+        for (std::size_t i = 0; i < contact_count; ++i) {
+            marker("contact");
+            ContactRow row;
+            std::string kind;
+            values(row.range, row.window, kind, row.t0, row.t1, row.rc, row.pressure, row.basis,
+                row.energy_a, row.energy_b, row.gross_a_to_b, row.gross_b_to_a);
+            row.kind = contact_kind_from_name(kind);
+            e.contacts.push_back(std::move(row));
         }
         return e;
     }

@@ -1,5 +1,6 @@
 #include "continuity/report.hpp"
 #include "continuity/files.hpp"
+#include "evidence/contact-review.hpp"
 #include <algorithm>
 #include <iomanip>
 #include <limits>
@@ -47,19 +48,52 @@ std::string make_report(const Config& config, const Run& run) {
             write_observation(out, stage.probes[i], stage.probe_final[i]);
             out << '\n';
         }
+        for (const auto& row : stage.contacts) {
+            out << "contact " << config.stages[stage.ordinal].name << ' '
+                << config.contacts[row.range].name << ' ' << row.window << ' '
+                << contact_kind_name(row.kind) << ' ' << row.t0 << ' ' << row.t1 << ' ' << row.rc
+                << ' ' << row.pressure << ' ' << row.basis << ' ' << row.energy_a << ' '
+                << row.energy_b << ' ' << (row.energy_a + row.energy_b) << ' '
+                << row.gross_a_to_b << ' ' << row.gross_b_to_a << '\n';
+        }
     }
     out << "energy ";
     write_heat(out, total_heat);
     out << ' ' << total_residual << '\n';
     bool attention = false;
+    std::vector<Exposure> totals;
+    totals.reserve(config.probes.size());
     for (std::size_t i = 0; i < config.probes.size(); ++i) {
         const auto& probe = config.probes[i];
         const auto exposure = combined_exposure(config, run.history, i);
+        totals.push_back(exposure);
         const bool above = exceeds(exposure, probe);
         attention = attention || above;
         out << "probe " << probe.name << ' ' << probe.threshold << ' ' << probe.limit << ' ';
         write_observation(out, exposure, run.history.back().probe_final[i]);
         out << ' ' << (above ? "exceeded" : "within") << '\n';
+    }
+    if (!config.contacts.empty()) {
+        const auto audit = audit_contacts(config, run);
+        out << "contact-balance " << audit.rows.size() << ' ' << audit.max_residual << ' '
+            << (audit.balanced ? "balanced" : "unbalanced") << '\n';
+        for (std::size_t i = 0; i < audit.confirmations.size(); ++i) {
+            const auto& confirmation = audit.confirmations[i];
+            const auto& exposure = totals.at(i);
+            out << "confirmed-probe " << confirmation.probe << ' ' << confirmation.status << ' '
+                << confirmation.specimen << ' ';
+            write_observation(out, exposure, run.history.back().probe_final[i]);
+            out << '\n';
+        }
+        for (const auto& verdict : audit.specimens) {
+            out << "handoff-specimen " << verdict.name << ' '
+                << (verdict.evidence_complete ? "evidence-complete" : "evidence-gap") << ' '
+                << verdict.handoff << " probes";
+            for (const auto& name : verdict.probes) out << ' ' << name;
+            out << " ranges";
+            for (const auto& name : verdict.ranges) out << ' ' << name;
+            out << '\n';
+        }
     }
     out << "outcome " << (attention ? "review" : (run.completed < config.stages.size() ? "partial" : "within"))
         << '\n';
@@ -81,11 +115,13 @@ std::string inspect_report(std::string content, const std::string& probe) {
         std::istringstream row(line);
         std::string group, name;
         row >> group;
-        if (group == "scenario" || group == "progress" || group == "energy" || group == "outcome") {
+        if (group == "scenario" || group == "progress" || group == "energy" || group == "outcome" ||
+            group == "contact-balance") {
             result << line << '\n';
             continue;
         }
-        if ((group == "reading" || group == "probe") && row >> name && name == probe) {
+        if ((group == "reading" || group == "probe" || group == "confirmed-probe") &&
+            row >> name && name == probe) {
             result << line << '\n';
             if (group == "probe") matched = true;
         }

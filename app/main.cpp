@@ -1,6 +1,7 @@
 #include "continuity/checkpoint.hpp"
 #include "continuity/files.hpp"
 #include "continuity/report.hpp"
+#include "evidence/contact-review.hpp"
 #include "evidence/field-review.hpp"
 #include "evidence/survey.hpp"
 #include <algorithm>
@@ -22,7 +23,9 @@ void usage(std::ostream& out) {
         << "thermal-handoff verify <scenario> <report>\n"
         << "thermal-handoff measure <scenario> <maximum-KiB>\n"
         << "thermal-handoff compare <scenario> <checkpoint> <survey>\n"
-        << "thermal-handoff section <scenario> <checkpoint> <x0> <x1> <y0> <y1> <threshold>\n";
+        << "thermal-handoff section <scenario> <checkpoint> <x0> <x1> <y0> <y1> <threshold>\n"
+        << "thermal-handoff contact-audit <scenario> <checkpoint>\n"
+        << "thermal-handoff plate-check <scenario>\n";
 }
 
 std::size_t cardinal(const std::string& text, bool zero_allowed = false) {
@@ -44,6 +47,18 @@ int process(const std::vector<std::string>& args) {
         verify_report(args[2], load_config(args[1]));
         std::cout << "verified\n";
         return 0;
+    }
+    if (command == "plate-check" && args.size() == 2) {
+        const auto config = load_config(args[1]);
+        const auto check = check_plate_reference(config);
+        std::cout << format_plate_check(check, config);
+        return check.pass ? 0 : 1;
+    }
+    if (command == "contact-audit" && args.size() == 3) {
+        const auto config = load_config(args[1]);
+        const auto audit = audit_contacts(config, load_checkpoint(args[2], config));
+        std::cout << format_contact_audit(audit, config);
+        return audit.balanced ? 0 : 1;
     }
     if (command == "compare" && args.size() == 4) {
         const auto config = load_config(args[1]);
